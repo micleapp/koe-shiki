@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>声を式にする</title>
+<meta name="theme-color" content="#d1245e">
+<meta name="description" content="録音した声を、sinの足し算の式 V(t)=A₁sin(2πf₁t)+A₂sin(2πf₂t)+… に分解して表示するツール。基本の高さと倍音の大きさを棒グラフで見せ、元の波形と式から作った波形を重ねて描き、式の音を鳴らして聞き比べられる。フーリエ解析、倍音分析、スペクトル分析の学習用。">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f9,#0f1419);--board:light-dark(#e3eaf2,#1b232d);--ink:light-dark(#12161c,#e9eef3);--sub:light-dark(#4a5563,#a3aebb);--line:light-dark(#c3ceda,#2e3a47);--pen:light-dark(#d1245e,#ff6b9a);--blue:light-dark(#1f6fd1,#6aaeff);--card:light-dark(#ffffff,#161d25)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+button,.btn{font:inherit;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+button:focus-visible,input:focus-visible,.btn:focus-within{outline:3px solid var(--pen);outline-offset:2px}
+main{max-width:1000px;margin:0 auto;padding:16px}
+h1{font-size:32px;line-height:1.05;margin:8px 0 4px}
+h2{font-size:20px;margin:28px 0 10px}
+.sub{color:var(--sub);font-size:14px;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>声を式にする</h1>
+<p class="sub">声を sin の足し算に分解して、V(t) の式で表します（フーリエ解析）。</p>
+
+<style>
+#board{background:var(--board);border:1px solid var(--line);border-radius:16px;margin:16px 0 8px;padding:20px 16px;overflow-x:auto}
+#formula .katex{font-size:1.6em}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px}
+#stats div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+#stats b{display:block;font-size:22px}
+#stats span{font-size:13px;color:var(--sub)}
+#wave{width:100%;height:200px;display:block;margin-top:14px;background:var(--card);border:1px solid var(--line);border-radius:10px}
+.lg{font-size:13px;color:var(--sub);display:flex;gap:16px;flex-wrap:wrap;margin-top:6px}
+.lg i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:4px}
+</style>
+<div id="board">
+<div id="formula"></div>
+<p id="label" class="sub" style="margin-top:6px"></p>
+<div id="stats"></div>
+<canvas id="wave"></canvas>
+<div class="lg"><span><i style="background:var(--ink)"></i>元の声（選んだ部分）</span><span><i style="background:var(--pen)"></i>式から作った波</span></div>
+</div>
+
+<div class="row">
+<button id="rec" style="background:var(--pen);color:#fff;border-color:var(--pen);font-weight:700;min-width:150px">● 録音する</button>
+<span id="lvl" style="width:90px;height:10px;background:var(--board);border-radius:5px;overflow:hidden;display:inline-block"><i id="lvlI" style="display:block;height:100%;width:0;background:var(--pen)"></i></span>
+<label class="btn">ファイルを選ぶ<input type="file" id="file" accept="audio/*" style="position:absolute;opacity:0;width:1px;height:1px"></label>
+<button id="playO">元の声を再生</button>
+<button id="playF">式の音を再生</button>
+</div>
+<p id="msg" class="sub" style="margin-top:8px">「録音する」を押して「あー」と2〜3秒伸ばし、もう一度押して止めます（最長8秒で自動停止）。</p>
+
+<style>
+.ctl{display:grid;grid-template-columns:9em minmax(0,1fr) 5em;gap:10px;align-items:center;margin:10px 0}
+.ctl label{font-size:14px;color:var(--sub)}
+.ctl output{font-weight:700;text-align:end}
+input[type=range]{width:100%;height:32px;accent-color:var(--pen)}
+</style>
+<h2>調整</h2>
+<div class="ctl"><label for="terms">sin の数</label><input type="range" id="terms" min="1" max="12" step="1" value="4"><output id="termsO"></output></div>
+<div class="ctl"><label for="pos">使う場所</label><input type="range" id="pos" min="0" max="1000" step="1" value="0"><output id="posO"></output></div>
+<label class="row" style="font-size:14px;color:var(--sub);gap:6px"><input type="checkbox" id="phase" style="width:20px;height:20px">位相（波のずれ φ）も式に書く</label>
+
+<style>
+#bars{display:grid;gap:6px;margin-top:8px}
+.bar{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.5em;gap:8px;align-items:center;font-size:14px}
+.bar .t{height:18px;background:var(--board);border-radius:4px;overflow:hidden}
+.bar .t i{display:block;height:100%;background:var(--blue)}
+.bar b{text-align:end}
+</style>
+<h2>どの高さの sin がどれだけ入っているか</h2>
+<div id="bars"></div>
+
+<style>
+.how{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.how div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:15px}
+.how b{color:var(--pen);display:block}
+</style>
+<h2>しくみ</h2>
+<div class="how">
+<div><b>1. 声は波</b>マイクが拾うのは、空気の圧力が時間で揺れる波 V(t) です。</div>
+<div><b>2. 波は sin の足し算</b>くり返す波は、基本の高さ f と、その2倍・3倍…の sin を足せば作れます。</div>
+<div><b>3. 大きさは積分で出す</b>各 sin の大きさ A は、声に sin を掛けて積分すると分かります（フーリエ変換）。</div>
+<div><b>4. 数字の意味</b>A は振幅（最大の音量を100とした値）、f は1秒あたりの振動数 [Hz] です。</div>
+</div>
+<p class="sub" style="margin:16px 0 32px">録音した声はこの端末の中だけで計算され、どこにも送られません。</p>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const W=8192,N=16384;
+let data=null,sr=48000,res=null,isSample=true,ctx=null,src=null;
+
+function fft(re,im){
+  const n=re.length;
+  for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){[re[i],re[j]]=[re[j],re[i]];[im[i],im[j]]=[im[j],im[i]]}}
+  for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a);
+    for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<len/2;k++){const p=i+k,q=p+len/2,tr=re[q]*cr-im[q]*ci,ti=re[q]*ci+im[q]*cr;re[q]=re[p]-tr;im[q]=im[p]-ti;re[p]+=tr;im[p]+=ti;const t=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=t}}}
+}
+
+function loudest(){
+  const f=Math.floor(sr*0.05);let best=0,bi=0;
+  for(let s=0;s+f<data.length;s+=f){let e=0;for(let i=s;i<s+f;i++)e+=data[i]*data[i];if(e>best){best=e;bi=s}}
+  return Math.max(0,Math.min(data.length-W,bi+f/2-W/2));
+}
+
+function analyze(){
+  if(!data)return;
+  const maxStart=Math.max(0,data.length-W);
+  const start=Math.round(+$('pos').value/1000*maxStart);
+  const seg=new Float32Array(W);
+  for(let i=0;i<W;i++)seg[i]=data[start+i]||0;
+  let mean=0;for(const v of seg)mean+=v;mean/=W;for(let i=0;i<W;i++)seg[i]-=mean;
+  let varr=0;for(const v of seg)varr+=v*v;varr/=W;
+  const lo=Math.floor(sr/600),hi=Math.ceil(sr/60),r=new Float32Array(hi+2);
+  const M=W-hi-2;let r0=0;for(let i=0;i<M;i++)r0+=seg[i]*seg[i];
+  for(let l=lo;l<=hi+1;l++){let s=0;for(let i=0;i<M;i++)s+=seg[i]*seg[i+l];r[l]=s/(r0||1)}
+  let rmax=0;for(let l=lo;l<=hi;l++)rmax=Math.max(rmax,r[l]);
+  let lag=0;for(let l=lo+1;l<hi;l++){if(r[l]>=r[l-1]&&r[l]>=r[l+1]&&r[l]>=0.85*rmax){lag=l;break}}
+  if(!lag||rmax<0.3){res={start,ok:false};draw();return}
+  const a=r[lag-1],b=r[lag],c=r[lag+1],d=(a-c)/(2*(a-2*b+c)||1);
+  const f0=sr/(lag+(isFinite(d)?d:0));
+  const re=new Float64Array(N),im=new Float64Array(N);let ws=0;
+  for(let i=0;i<W;i++){const w=0.5-0.5*Math.cos(2*Math.PI*i/(W-1));re[i]=seg[i]*w;ws+=w}
+  fft(re,im);
+  const bin=sr/N,list=[];
+  for(let k=1;k<=12;k++){
+    const fc=k*f0;if(fc>sr/2-200)break;
+    const span=Math.max(3,Math.round(fc*0.03/bin)),cb=Math.round(fc/bin);
+    let bm=0,bb=cb;for(let j=cb-span;j<=cb+span;j++){const m=Math.hypot(re[j],im[j]);if(m>bm){bm=m;bb=j}}
+    const la=Math.log(Math.hypot(re[bb-1],im[bb-1])+1e-12),lb=Math.log(bm+1e-12),lc=Math.log(Math.hypot(re[bb+1],im[bb+1])+1e-12);
+    const den=la-2*lb+lc,p=den?0.5*(la-lc)/den:0,pk=Math.exp(lb-0.25*(la-lc)*p);
+    const A=2*pk/ws,ph=Math.atan2(im[bb],re[bb])+Math.PI/2-Math.PI*p*(W-1)/N;
+    list.push({k,f:k*f0,fb:(bb+p)*bin,A,ph});
+  }
+  res={start,ok:true,f0,list,varr,seg};
+  draw();
+}
+
+function fmt(x){return (Math.round(x*10)/10).toFixed(1)}
+function draw(){
+  const n=+$('terms').value;$('termsO').textContent=n+'個';
+  const fe=$('formula'),lb=$('label'),st=$('stats');
+  if(!data){fe.textContent='';return}
+  $('posO').textContent=(res?res.start/sr:0).toFixed(2)+'秒';
+  if(!res||!res.ok){katex.render('V(t)=\\;?',fe,{displayMode:true});lb.textContent='この場所ははっきりした高さが見つかりません。「使う場所」を動かすか、「あー」と伸ばした声で試してください。';st.innerHTML='';$('bars').innerHTML='';drawWave(null);return}
+  const terms=res.list.slice(0,n),showPh=$('phase').checked;
+  const parts=terms.map((t,i)=>{
+    const A=fmt(t.A*100),f=Math.round(t.f);
+    const p=showPh?'+'+(((t.ph%(2*Math.PI))+2*Math.PI)%(2*Math.PI)).toFixed(2):'';
+    return `${i?'+':''}${A}\\sin(2\\pi\\cdot ${f}\\,t${p})`;
+  });
+  katex.render('V(t)='+parts.join(''),fe,{displayMode:true,throwOnError:false});
+  lb.textContent=(isSample?'見本：写真の式（1, 3, 6, 3）で作った音を分解したもの。':'')+'f の単位は Hz、A は最大音量を100とした振幅です。';
+  let pe=0;for(const t of terms)pe+=t.A*t.A/2;
+  const pct=Math.min(100,pe/(res.varr||1)*100);
+  st.innerHTML=[[Math.round(res.f0)+' Hz','声の基本の高さ'],[noteName(res.f0),'音名でいうと'],[Math.round(pct)+'%','この式で再現できた割合']].map(s=>`<div><b>${s[0]}</b><span>${s[1]}</span></div>`).join('');
+  const mx=Math.max(...res.list.map(t=>t.A))||1;
+  $('bars').innerHTML=res.list.map((t,i)=>`<div class="bar" style="opacity:${i<n?1:0.4}"><span>${t.k}倍 ${Math.round(t.f)}Hz</span><span class="t"><i style="width:${t.A/mx*100}%"></i></span><b>${fmt(t.A*100)}</b></div>`).join('');
+  drawWave(terms);
+}
+function noteName(f){const nm=['ド','ド#','レ','レ#','ミ','ファ','ファ#','ソ','ソ#','ラ','ラ#','シ'];const m=Math.round(12*Math.log2(f/440))+69;return nm[(m%12+12)%12]+(Math.floor(m/12)-1)}
+
+const cv=$('wave');
+function drawWave(terms){
+  const w=cv.clientWidth,h=cv.clientHeight,dpr=devicePixelRatio||1;cv.width=w*dpr;cv.height=h*dpr;
+  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
+  if(!res||!res.seg){return}
+  const cs=getComputedStyle(document.body),ink=cs.getPropertyValue('--ink'),pen=cs.getPropertyValue('--pen'),line=cs.getPropertyValue('--line');
+  const len=Math.min(W,Math.round(sr/res.f0*3)),off=Math.floor(W/2-len/2);
+  const y=new Float32Array(len);let mx=1e-6;
+  for(let i=0;i<len;i++){mx=Math.max(mx,Math.abs(res.seg[off+i]));if(terms){let s=0;for(const q of terms)s+=q.A*Math.sin(2*Math.PI*q.fb*(off+i)/sr+q.ph);y[i]=s;mx=Math.max(mx,Math.abs(s))}}
+  g.strokeStyle=line;g.beginPath();g.moveTo(0,h/2);g.lineTo(w,h/2);g.stroke();
+  const plot=(arr,col,lw)=>{g.strokeStyle=col;g.lineWidth=lw;g.beginPath();for(let i=0;i<len;i++){const X=i/(len-1)*w,Y=h/2-arr(i)/mx*h*0.42;i?g.lineTo(X,Y):g.moveTo(X,Y)}g.stroke()};
+  plot(i=>res.seg[off+i],ink,1.5);
+  if(terms)plot(i=>y[i],pen,2);
+}
+
+function ac(){if(!ctx){const C=window.AudioContext||window.webkitAudioContext;ctx=new C()}return ctx}
+function play(buf){try{const c=ac();if(src)try{src.stop()}catch(e){}src=c.createBufferSource();src.buffer=buf;src.connect(c.destination);src.start()}catch(e){$('msg').textContent='音を再生できませんでした'}}
+$('playO').onclick=()=>{if(!data)return;const c=ac(),b=c.createBuffer(1,data.length,sr);let mx=1e-6;for(const v of data)mx=Math.max(mx,Math.abs(v));const d=b.getChannelData(0);for(let i=0;i<data.length;i++)d[i]=data[i]/mx*0.8;play(b)};
+$('playF').onclick=()=>{if(!res||!res.ok)return;const c=ac(),L=Math.round(sr*1.5),b=c.createBuffer(1,L,sr),d=b.getChannelData(0),terms=res.list.slice(0,+$('terms').value);let mx=1e-6;
+  for(let i=0;i<L;i++){let s=0;for(const q of terms)s+=q.A*Math.sin(2*Math.PI*q.f*i/sr+q.ph);d[i]=s;mx=Math.max(mx,Math.abs(s))}
+  const fd=Math.round(sr*0.03);for(let i=0;i<L;i++){const e=Math.min(1,i/fd,(L-1-i)/fd);d[i]=d[i]/mx*0.8*e}play(b)};
+
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  $('msg').textContent='読み込み中…';
+  try{
+    const buf=await f.arrayBuffer(),aud=await ac().decodeAudioData(buf);
+    sr=aud.sampleRate;const L=aud.length;data=new Float32Array(L);
+    for(let ch=0;ch<aud.numberOfChannels;ch++){const c=aud.getChannelData(ch);for(let i=0;i<L;i++)data[i]+=c[i]/aud.numberOfChannels}
+    if(L<W){$('msg').textContent='短すぎます。1秒以上録ってください';data=null;return}
+    isSample=false;$('pos').value=Math.round(loudest()/Math.max(1,L-W)*1000);
+    $('msg').textContent='「'+f.name+'」を分解しました。いちばん大きな声の場所を自動で選んでいます。';
+    analyze();
+  }catch(err){$('msg').textContent='このファイルは読めませんでした。WAV・MP3・M4A などの音声で試してください'}
+};
+
+let recSt=null,recNode=null,recSrc=null,chunks=[],recLen=0,recTimer=null;
+const recBtn=$('rec');
+async function startRec(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('msg').textContent='このブラウザでは録音できません。Chromeで開いてください';return}
+  try{
+    const c=ac();if(c.state==='suspended')await c.resume();
+    recSt=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+    recSrc=c.createMediaStreamSource(recSt);recNode=c.createScriptProcessor(4096,1,1);chunks=[];recLen=0;
+    recNode.onaudioprocess=e=>{const d=new Float32Array(e.inputBuffer.getChannelData(0));chunks.push(d);recLen+=d.length;let m=0;for(const v of d)m=Math.max(m,Math.abs(v));$('lvlI').style.width=Math.min(100,m*140)+'%';if(recLen>c.sampleRate*8)stopRec()};
+    recSrc.connect(recNode);recNode.connect(c.destination);
+    recBtn.textContent='■ 止める';$('msg').textContent='録音中…「あー」と伸ばしてください';
+  }catch(err){$('msg').textContent='マイクが使えませんでした。ブラウザのマイク許可を確認してください';}
+}
+function stopRec(){
+  if(!recNode)return;
+  recNode.disconnect();recSrc.disconnect();recSt.getTracks().forEach(t=>t.stop());recNode=null;
+  $('lvlI').style.width='0';recBtn.textContent='● 録音する';
+  sr=ctx.sampleRate;data=new Float32Array(recLen);let o=0;for(const c of chunks){data.set(c,o);o+=c.length}
+  if(recLen<W*1.2){$('msg').textContent='短すぎます。1秒以上録ってください';return}
+  isSample=false;$('pos').value=Math.round(loudest()/Math.max(1,recLen-W)*1000);
+  $('msg').textContent=(recLen/sr).toFixed(1)+'秒の声を分解しました。いちばん大きな声の場所を自動で選んでいます。';analyze();
+}
+recBtn.onclick=()=>{recNode?stopRec():startRec()};
+$('terms').oninput=draw;$('pos').oninput=analyze;$('phase').onchange=draw;
+new ResizeObserver(()=>draw()).observe(cv);
+
+{
+  sr=48000;const L=sr*1.5;data=new Float32Array(L);const amp=[0.01,0.03,0.06,0.03];
+  for(let i=0;i<L;i++){let s=0;amp.forEach((a,k)=>s+=a*Math.sin(2*Math.PI*100*(k+1)*i/sr+k*0.7));data[i]=s+(Math.random()-0.5)*0.002}
+  $('pos').value=500;analyze();
+}
+}
+</script>
+</body>
+</html>
