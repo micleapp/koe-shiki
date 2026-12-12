@@ -174,7 +174,7 @@ function drawWave(terms){
   const w=cv.clientWidth,h=cv.clientHeight,dpr=devicePixelRatio||1;cv.width=w*dpr;cv.height=h*dpr;
   const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,w,h);
   if(!res||!res.seg){return}
-  const cs=getComputedStyle(document.body),ink=cs.getPropertyValue('--ink'),pen=cs.getPropertyValue('--pen'),line=cs.getPropertyValue('--line');
+  const col=v=>{const e=document.createElement('span');e.style.color='var('+v+')';document.body.append(e);const c=getComputedStyle(e).color;e.remove();return c},ink=col('--ink'),pen=col('--pen'),line=col('--line');
   const len=Math.min(W,Math.round(sr/res.f0*3)),off=Math.floor(W/2-len/2);
   const y=new Float32Array(len);let mx=1e-6;
   for(let i=0;i<len;i++){mx=Math.max(mx,Math.abs(res.seg[off+i]));if(terms){let s=0;for(const q of terms)s+=q.A*Math.sin(2*Math.PI*q.fb*(off+i)/sr+q.ph);y[i]=s;mx=Math.max(mx,Math.abs(s))}}
